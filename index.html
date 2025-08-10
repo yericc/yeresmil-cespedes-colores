@@ -1,0 +1,277 @@
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mezclador de Colores</title>
+  <meta name="description" content="App PWA para mezclar 2 o más colores y obtener el resultado (iPhone compatible).">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    :root{
+      --bg:#f5f7fb;
+      --card:#ffffff;
+      --accent:#2b6cb0;
+      --muted:#6b7280;
+    }
+    *{box-sizing:border-box}
+    body{font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial; margin:0; background:var(--bg); color:#111;}
+    header{background:linear-gradient(90deg,var(--accent),#4c9bd6); color:white; padding:20px;}
+    .container{max-width:900px;margin:20px auto;padding:16px;}
+    h1{margin:0;font-size:20px}
+    .controls{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+    .card{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 1px 6px rgba(0,0,0,0.06);width:100%}
+    .colors-list{display:flex;flex-direction:column;gap:8px}
+    .color-row{display:flex;align-items:center;gap:8px}
+    .swatch{width:40px;height:40px;border-radius:6px;border:1px solid rgba(0,0,0,0.08)}
+    .color-input{display:flex;gap:8px;align-items:center}
+    input[type="color"]{width:48px;height:36px;border:0;background:none;padding:0}
+    input[type="text"]{width:110px;padding:6px;border-radius:6px;border:1px solid #ddd}
+    input[type="number"]{width:70px;padding:6px;border-radius:6px;border:1px solid #ddd}
+    button{background:var(--accent);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(43,108,176,0.15)}
+    .result{display:flex;gap:12px;align-items:center;margin-top:12px}
+    .result-swatch{width:120px;height:120px;border-radius:12px;border:1px solid rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:center;font-weight:600;color:white;text-shadow:0 1px 2px rgba(0,0,0,0.2)}
+    .meta{display:flex;flex-direction:column;gap:6px}
+    .favorites{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .fav{padding:6px 8px;border-radius:8px;border:1px solid #eee;display:flex;gap:8px;align-items:center;cursor:pointer}
+    footer{font-size:13px;color:var(--muted);text-align:center;margin:18px 0}
+    @media(min-width:700px){
+      .controls{flex-wrap:nowrap}
+      .card{display:flex;gap:12px;align-items:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>Mezclador de Colores (PWA)</h1>
+      <div style="font-size:13px;opacity:0.95">Añade colores, ajusta porcentajes y guarda tus mezclas. Instala en iPhone: Compartir → Añadir a pantalla de inicio.</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card" id="mainCard">
+      <div style="flex:1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Colores a mezclar</strong>
+          <div>
+            <button id="addColorBtn" class="ghost">+ Añadir color</button>
+            <button id="mixBtn">Mezclar</button>
+          </div>
+        </div>
+
+        <div class="colors-list" id="colorsList" style="margin-top:12px"></div>
+
+        <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+          <label style="font-size:13px;color:var(--muted)">Modo porcentaje</label>
+          <button id="equalizeBtn" class="ghost">Igualar porcentajes</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <strong>Favoritos</strong>
+          <div class="favorites" id="favorites"></div>
+        </div>
+      </div>
+
+      <div style="width:320px">
+        <div>
+          <strong>Resultado</strong>
+          <div class="result" id="resultArea">
+            <div class="result-swatch" id="resultSwatch">#FFFFFF</div>
+            <div class="meta">
+              <div>Código: <span id="resultHex">#FFFFFF</span></div>
+              <div>Nombre aproximado: <span id="resultName">Blanco</span></div>
+              <div>RGB: <span id="resultRGB">255,255,255</span></div>
+              <div style="margin-top:8px;display:flex;gap:8px">
+                <button id="copyBtn" class="ghost">Copiar código</button>
+                <button id="saveFavBtn">Guardar favorito</button>
+                <button id="shareBtn" class="ghost">Compartir</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px;font-size:13px;color:var(--muted)">
+            Consejo: en pantallas y luz la mezcla es por ADDITIVA (RGB). Para pinturas la percepción puede variar.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Hecho para ti — Abrir en Safari y usar "Añadir a pantalla de inicio" para instalar en iPhone.
+    </footer>
+  </main>
+
+  <script>
+    // --- Helpers
+    function hexToRgb(hex){
+      hex = hex.replace('#','');
+      if(hex.length===3) hex = hex.split('').map(c=>c+c).join('');
+      const bigint = parseInt(hex,16);
+      return [(bigint>>16)&255, (bigint>>8)&255, bigint&255];
+    }
+    function rgbToHex(r,g,b){
+      return '#' + [r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+    }
+    function clamp(v,min=0,max=255){return Math.max(min, Math.min(max, Math.round(v)));}
+
+    // --- Named colors (small palette, used to find nearest)
+    const NAMED = [
+      ["Negro","#000000"],["Blanco","#FFFFFF"],["Rojo","#FF0000"],["Verde","#00FF00"],
+      ["Azul","#0000FF"],["Amarillo","#FFFF00"],["Cian","#00FFFF"],["Magenta","#FF00FF"],
+      ["Naranja","#FFA500"],["Rosa","#FFC0CB"],["Morado","#800080"],["Marrón","#8B4513"],
+      ["Gris","#808080"],["Oliva","#808000"],["Aqua","#7FFFD4"]
+    ];
+    function nearestName(hex){
+      const [r,g,b] = hexToRgb(hex);
+      let best = {d:Infinity,name:'Desconocido'};
+      for(const [n,h] of NAMED){
+        const [rr,gg,bb] = hexToRgb(h);
+        const d = (r-rr)**2 + (g-gg)**2 + (b-bb)**2;
+        if(d < best.d){ best = {d,name:n,hex:h}; }
+      }
+      return best.name;
+    }
+
+    // --- App logic
+    const colorsList = document.getElementById('colorsList');
+    const addColorBtn = document.getElementById('addColorBtn');
+    const mixBtn = document.getElementById('mixBtn');
+    const equalizeBtn = document.getElementById('equalizeBtn');
+    const resultSwatch = document.getElementById('resultSwatch');
+    const resultHex = document.getElementById('resultHex');
+    const resultName = document.getElementById('resultName');
+    const resultRGB = document.getElementById('resultRGB');
+    const copyBtn = document.getElementById('copyBtn');
+    const saveFavBtn = document.getElementById('saveFavBtn');
+    const favoritesDiv = document.getElementById('favorites');
+    const shareBtn = document.getElementById('shareBtn');
+
+    let colors = []; // {hex, weight}
+
+    function renderColors(){
+      colorsList.innerHTML = '';
+      colors.forEach((c, idx) => {
+        const row = document.createElement('div'); row.className='color-row';
+        const sw = document.createElement('div'); sw.className='swatch'; sw.style.background=c.hex;
+        const picker = document.createElement('input'); picker.type='color'; picker.value=c.hex;
+        picker.addEventListener('input', e => { c.hex = e.target.value; sw.style.background = c.hex; });
+        const hexIn = document.createElement('input'); hexIn.type='text'; hexIn.value=c.hex;
+        hexIn.addEventListener('change', e => { let v=e.target.value.trim(); if(!v.startsWith('#')) v='#'+v; c.hex=v; picker.value=v; sw.style.background=v; });
+        const weight = document.createElement('input'); weight.type='number'; weight.min=0; weight.max=100; weight.value=c.weight;
+        weight.addEventListener('change', e => { c.weight = Number(e.target.value); });
+        const del = document.createElement('button'); del.className='ghost'; del.textContent='Eliminar';
+        del.addEventListener('click', ()=>{ colors.splice(idx,1); renderColors(); });
+        row.appendChild(sw);
+        const ci = document.createElement('div'); ci.className='color-input'; ci.appendChild(picker); ci.appendChild(hexIn); ci.appendChild(weight);
+        row.appendChild(ci);
+        row.appendChild(del);
+        colorsList.appendChild(row);
+      });
+    }
+
+    function addColor(hex='#FFFFFF', weight=100){
+      colors.push({hex, weight});
+      renderColors();
+    }
+
+    addColorBtn.addEventListener('click', ()=> addColor('#'+Math.floor(Math.random()*16777215).toString(16).padStart(6,'0'), 100));
+    equalizeBtn.addEventListener('click', ()=> {
+      if(colors.length===0) return;
+      const avg = Math.round(100 / colors.length);
+      colors.forEach(c=> c.weight = avg);
+      renderColors();
+    });
+
+    mixBtn.addEventListener('click', ()=>{
+      if(colors.length===0){ alert('Añade al menos un color.'); return; }
+      let totalWeight = colors.reduce((s,c)=>s + (Number(c.weight)||0),0);
+      if(totalWeight === 0) { alert('Los porcentajes suman 0. Ajusta los pesos.'); return; }
+
+      let r=0,g=0,b=0;
+      colors.forEach(c => {
+        const w = (Number(c.weight)||0) / totalWeight;
+        const [cr,cg,cb] = hexToRgb(c.hex);
+        r += cr * w; g += cg * w; b += cb * w;
+      });
+      r = clamp(r); g = clamp(g); b = clamp(b);
+      const hex = rgbToHex(r,g,b);
+      resultSwatch.style.background = hex;
+      resultSwatch.style.color = (r*0.299 + g*0.587 + b*0.114) > 186 ? '#111' : '#fff';
+      resultHex.textContent = hex;
+      resultSwatch.textContent = hex;
+      resultName.textContent = nearestName(hex);
+      resultRGB.textContent = [r,g,b].join(',');
+    });
+
+    copyBtn.addEventListener('click', async ()=>{
+      const text = resultHex.textContent;
+      try{
+        await navigator.clipboard.writeText(text);
+        alert('Código copiado: ' + text);
+      }catch(e){ prompt('Copia manualmente este código:', text); }
+    });
+
+    saveFavBtn.addEventListener('click', ()=>{
+      const hex = resultHex.textContent;
+      if(!hex) return;
+      const favs = JSON.parse(localStorage.getItem('mezclador_favs')||'[]');
+      if(favs.includes(hex)) { alert('Ya está en favoritos'); return; }
+      favs.push(hex);
+      localStorage.setItem('mezclador_favs', JSON.stringify(favs));
+      renderFavs();
+    });
+
+    function renderFavs(){
+      favoritesDiv.innerHTML='';
+      const favs = JSON.parse(localStorage.getItem('mezclador_favs')||'[]');
+      favs.forEach(h => {
+        const el = document.createElement('div'); el.className='fav';
+        const sw = document.createElement('div'); sw.style.width='28px'; sw.style.height='28px'; sw.style.borderRadius='6px';
+        sw.style.background = h;
+        el.appendChild(sw);
+        const t = document.createElement('div'); t.textContent = h; el.appendChild(t);
+        el.addEventListener('click', ()=> {
+          // load favorite as single color
+          colors = [{hex:h, weight:100}];
+          renderColors();
+        });
+        const del = document.createElement('button'); del.className='ghost'; del.textContent='X';
+        del.addEventListener('click', (ev)=>{ ev.stopPropagation(); const newf = favs.filter(x=> x!==h); localStorage.setItem('mezclador_favs', JSON.stringify(newf)); renderFavs(); });
+        el.appendChild(del);
+        favoritesDiv.appendChild(el);
+      });
+    }
+
+    shareBtn.addEventListener('click', async ()=>{
+      const hex = resultHex.textContent;
+      if(!hex) return;
+      if(navigator.share){
+        try{ await navigator.share({title:'Color mezclado', text:hex}); }catch(e){}
+      }else{
+        prompt('Código:', hex);
+      }
+    });
+
+    // Init default
+    if(localStorage.getItem('mezclador_colors')){
+      try{ colors = JSON.parse(localStorage.getItem('mezclador_colors')); }catch(e){}
+    }
+    if(colors.length===0){ addColor('#FF0000',100); addColor('#0000FF',100); }
+    renderColors();
+    renderFavs();
+
+    // persist changes
+    setInterval(()=> localStorage.setItem('mezclador_colors', JSON.stringify(colors)), 2000);
+
+    // Keyboard: mix on Enter
+    document.addEventListener('keydown', e => { if(e.key === 'Enter') mixBtn.click(); });
+
+    // Service worker registration (PWA)
+    if('serviceWorker' in navigator){
+      navigator.serviceWorker.register('sw.js').then(()=> console.log('SW registered')).catch(()=> console.log('SW failed'));
+    }
+  </script>
+</body>
+</html>
